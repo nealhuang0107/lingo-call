@@ -141,8 +141,14 @@ export class CallManager {
         // Fallback without facingMode constraint (e.g. desktop webcams / fake devices)
         return await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
       } catch {
-        this.update({ errorCode: 'media_permission' });
-        return null;
+        // Brief retry in case camera device is still releasing from a just-ended call
+        await new Promise((r) => setTimeout(r, 250));
+        try {
+          return await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
+        } catch {
+          this.update({ errorCode: 'media_permission' });
+          return null;
+        }
       }
     }
   }

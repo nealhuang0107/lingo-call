@@ -18,7 +18,7 @@ type AddStatus =
 
 export function AddFriendPage() {
   const { code = '' } = useParams<{ code: string }>();
-  const { bundle, session, loading, friends, refreshSocial } = useApp();
+  const { bundle, session, loading, refreshSocial } = useApp();
   const { t } = useI18n();
 
   const [target, setTarget] = useState<Profile | null>(null);
@@ -52,9 +52,7 @@ export function AddFriendPage() {
           setStatus('self');
           return;
         }
-        const already =
-          friends.some((f) => f.userA === found.id || f.userB === found.id) ||
-          (await bundle.backend.friends.areFriends(session.userId, found.id));
+        const already = await bundle.backend.friends.areFriends(session.userId, found.id);
         if (!active) return;
         if (already) {
           setStatus('already_friends');
@@ -66,6 +64,15 @@ export function AddFriendPage() {
           setStatus('blocked');
           return;
         }
+        const requests = await bundle.backend.friends.listFriendRequests(session.userId);
+        if (!active) return;
+        const alreadySent = requests.some(
+          (r) => r.fromId === session.userId && r.toId === found.id && r.status === 'pending',
+        );
+        if (alreadySent) {
+          setStatus('sent');
+          return;
+        }
         setStatus('ready');
       } catch {
         if (active) setStatus('not_found');
@@ -75,7 +82,7 @@ export function AddFriendPage() {
     return () => {
       active = false;
     };
-  }, [bundle, code, friends, loading, session]);
+  }, [bundle, code, loading, session]);
 
   if (loading) {
     return (
