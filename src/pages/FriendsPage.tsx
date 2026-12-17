@@ -4,21 +4,39 @@ import { useApp } from '../context/AppContext';
 import { useI18n } from '../context/I18nContext';
 import { Avatar } from '../components/Avatar';
 import { Layout } from '../components/Layout';
+import { ShellHeader } from '../components/ShellHeader';
+import {
+  formatFriendListTime,
+  formatRelativeTime,
+  getLanguageMeta,
+} from '../utils/language';
+import { buildRoomId } from '../utils/roomId';
 
 export function FriendsPage() {
-  const { bundle, session, friends, friendRequests, onlineUserIds, refreshSocial } = useApp();
-  const { t } = useI18n();
+  const {
+    bundle,
+    session,
+    profile,
+    friends,
+    friendRequests,
+    onlineUserIds,
+    roomSummaries,
+    refreshSocial,
+  } = useApp();
+  const { lang: uiLang, t } = useI18n();
   const navigate = useNavigate();
   const [busyId, setBusyId] = useState<string | null>(null);
 
-  if (!session) return null;
+  if (!session || !profile) return null;
 
+  const myLangMeta = getLanguageMeta(profile.lang);
   const incoming = friendRequests.filter(
     (r) => r.toId === session.userId && r.status === 'pending',
   );
-  const outgoing = friendRequests.filter(
-    (r) => r.fromId === session.userId && r.status === 'pending',
-  );
+
+  const onlineFriendsCount = friends.filter(
+    (f) => f.friendProfile && onlineUserIds.has(f.friendProfile.id),
+  ).length;
 
   const handleRespond = async (requestId: string, action: 'accepted' | 'declined') => {
     setBusyId(requestId);
@@ -30,118 +48,196 @@ export function FriendsPage() {
     }
   };
 
-  return (
-    <Layout>
-      <div className="page">
-        <header className="page-header">
-          <h1>{t('friendsTitle')}</h1>
-          <Link to="/invite" className="btn btn--primary btn--sm" data-testid="invite-cta-btn">
-            {t('goToInvite')}
-          </Link>
-        </header>
+  const formatSystemBody = (body: string): string => {
+    if (body === 'missed_call') return t('systemMissedCall');
+    if (body === 'call_declined') return t('systemCallDeclined');
+    return body;
+  };
 
+  return (
+    <Layout
+      header={
+        <ShellHeader
+          title={profile.displayName}
+          badge={
+            <span className="lang-pill lang-pill--primary">{myLangMeta.shortCode}</span>
+          }
+          subtitle={t('autoTranslatingTo', { lang: myLangMeta.nativeName })}
+        />
+      }
+    >
+      <div className="page">
         {incoming.length > 0 && (
-          <section className="card section" data-testid="incoming-requests-section">
-            <h2 className="section__title">{t('requestsTitle')}</h2>
-            <ul className="list">
+          <section className="stack stack--md" data-testid="incoming-requests-section">
+            <div className="section-head">
+              <h2 className="section-head__title">
+                {t('requestsTitle')} ({incoming.length})
+              </h2>
+              <Link to="/requests" className="section-head__link">
+                {t('navRequests')}
+              </Link>
+            </div>
+            <div className="stack stack--sm">
               {incoming.map((req) => {
                 const name = req.fromProfile?.displayName ?? 'User';
+                const fromMeta = getLanguageMeta(req.fromProfile?.lang ?? 'en');
+                const relTime = formatRelativeTime(req.createdAt, {
+                  justNow: t('timeJustNow'),
+                  minutesAgo: (n) => t('timeMinutesAgo', { n }),
+                  hoursAgo: (n) => t('timeHoursAgo', { n }),
+                  daysAgo: (n) => t('timeDaysAgo', { n }),
+                });
+
                 return (
-                  <li key={req.id} className="list-item" data-testid={`friend-request-${req.fromId}`}>
-                    <div className="list-item__left">
-                      <Avatar name={name} seed={req.fromId} />
-                      <div>
-                        <div className="list-item__title">{name}</div>
-                        <div className="list-item__sub muted">{t('pending')}</div>
+                  <article
+                    key={req.id}
+                    className="card request-card"
+                    data-testid={`friend-request-${req.fromId}`}
+                  >
+                    <header className="request-card__head">
+                      <Avatar name={name} seed={req.fromId} size="header" />
+                      <div className="request-card__info">
+                        <h3 className="request-card__title">
+                          {t('wantsToBeFriend', { name })}
+                        </h3>
+                        <div className="request-card__meta">
+                          <span className="lang-pill lang-pill--subtle">
+                            <span className="lang-pill__region">{fromMeta.region}</span>{' '}
+                            {fromMeta.nativeName}
+                          </span>
+                          <span className="request-card__time">{relTime}</span>
+                        </div>
                       </div>
+                    </header>
+
+                    <div className="request-card__note">
+                      <p>
+                        {t('requestAutoTranslateNote', {
+                          name,
+                          lang: myLangMeta.nativeName,
+                        })}
+                      </p>
                     </div>
-                    <div className="list-item__actions">
+
+                    <footer className="request-card__actions">
                       <button
                         type="button"
-                        className="btn btn--primary btn--sm"
-                        disabled={busyId === req.id}
-                        onClick={() => handleRespond(req.id, 'accepted')}
-                        data-testid="accept-request-btn"
-                      >
-                        {t('accept')}
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn--ghost btn--sm"
+                        className="btn btn--secondary"
                         disabled={busyId === req.id}
                         onClick={() => handleRespond(req.id, 'declined')}
                         data-testid="decline-request-btn"
                       >
                         {t('decline')}
                       </button>
-                    </div>
-                  </li>
+                      <button
+                        type="button"
+                        className="btn btn--primary"
+                        disabled={busyId === req.id}
+                        onClick={() => handleRespond(req.id, 'accepted')}
+                        data-testid="accept-request-btn"
+                      >
+                        {t('accept')}
+                      </button>
+                    </footer>
+                  </article>
                 );
               })}
-            </ul>
+            </div>
           </section>
         )}
 
-        <section className="card section" data-testid="friends-list-section">
+        <section className="stack stack--md" data-testid="friends-list-section">
+          <div className="section-head">
+            <h2 className="section-head__title">
+              {t('friendsCount', { count: friends.length })}
+            </h2>
+            <span className="section-head__meta">
+              {t('onlineNowCount', { count: onlineFriendsCount })}
+            </span>
+          </div>
+
           {friends.length === 0 ? (
-            <div className="empty-state">
-              <p>{t('friendsEmpty')}</p>
-              <Link to="/invite" className="btn btn--primary">
+            <div className="card empty-state">
+              <p className="empty-state__text">{t('friendsEmpty')}</p>
+              <Link to="/invite" className="btn btn--primary" data-testid="invite-cta-btn">
                 {t('goToInvite')}
               </Link>
             </div>
           ) : (
-            <ul className="list">
+            <div className="stack stack--sm">
               {friends.map((friendship) => {
                 const friend = friendship.friendProfile;
                 if (!friend) return null;
                 const isOnline = onlineUserIds.has(friend.id);
+                const friendMeta = getLanguageMeta(friend.lang);
+                const roomId = buildRoomId(profile.id, friend.id);
+                const summary = roomSummaries[roomId];
+                const lastMsg = summary?.lastMessage ?? null;
+                const unreadCount = summary?.unreadCount ?? 0;
+
+                const previewText = lastMsg
+                  ? lastMsg.lang === 'system'
+                    ? formatSystemBody(lastMsg.body)
+                    : (summary?.lastMessagePreview ?? lastMsg.body)
+                  : isOnline
+                    ? t('online')
+                    : t('offline');
+
+                const timeText = lastMsg
+                  ? formatFriendListTime(lastMsg.createdAt, uiLang, t('yesterday'))
+                  : '';
+
                 return (
-                  <li
+                  <button
                     key={friend.id}
-                    className="list-item list-item--clickable"
+                    type="button"
+                    className="friend-card"
                     onClick={() => navigate(`/chat/${friend.id}`)}
                     data-testid={`friend-item-${friend.id}`}
                   >
-                    <div className="list-item__left">
-                      <Avatar name={friend.displayName} seed={friend.id} online={isOnline} />
-                      <div>
-                        <div className="list-item__title">{friend.displayName}</div>
-                        <div
-                          className={`list-item__sub ${isOnline ? 'status-online' : 'muted'}`}
+                    <Avatar name={friend.displayName} seed={friend.id} size="md" online={isOnline} />
+
+                    <div className="friend-card__body">
+                      <div className="friend-card__top">
+                        <div className="friend-card__identity">
+                          <span className="friend-card__name">{friend.displayName}</span>
+                          <span className="lang-pill lang-pill--subtle">
+                            <span className="lang-pill__region">{friendMeta.region}</span>{' '}
+                            {friendMeta.compactLabel}
+                          </span>
+                        </div>
+                        {timeText && (
+                          <span className="friend-card__time tabular-nums">{timeText}</span>
+                        )}
+                      </div>
+
+                      <div className="friend-card__bottom">
+                        <p
+                          className={`friend-card__preview ${
+                            unreadCount > 0 ? 'friend-card__preview--unread' : ''
+                          } ${!lastMsg && isOnline ? 'status-online' : ''}`}
                           data-testid={`friend-status-${friend.id}`}
                         >
-                          {isOnline ? t('online') : t('offline')}
-                        </div>
+                          {previewText}
+                        </p>
+                        {unreadCount > 0 && (
+                          <span
+                            className="unread-badge tabular-nums"
+                            role="status"
+                            aria-label={t('unreadMessagesAria', { count: unreadCount })}
+                            data-testid={`unread-badge-${friend.id}`}
+                          >
+                            {unreadCount}
+                          </span>
+                        )}
                       </div>
                     </div>
-                    <span className="btn btn--ghost btn--sm">{t('openChat')}</span>
-                  </li>
+                  </button>
                 );
               })}
-            </ul>
+            </div>
           )}
         </section>
-
-        {outgoing.length > 0 && (
-          <section className="card section">
-            <h2 className="section__title">{t('sentRequestsTitle')}</h2>
-            <ul className="list">
-              {outgoing.map((req) => {
-                const name = req.toProfile?.displayName ?? 'User';
-                return (
-                  <li key={req.id} className="list-item">
-                    <div className="list-item__left">
-                      <Avatar name={name} seed={req.toId} size="sm" />
-                      <span className="list-item__title">{name}</span>
-                    </div>
-                    <span className="pill">{t('pending')}</span>
-                  </li>
-                );
-              })}
-            </ul>
-          </section>
-        )}
       </div>
     </Layout>
   );

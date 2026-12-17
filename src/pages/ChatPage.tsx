@@ -4,19 +4,36 @@ import { useApp } from '../context/AppContext';
 import { useI18n } from '../context/I18nContext';
 import { Avatar } from '../components/Avatar';
 import { ConfirmModal } from '../components/ConfirmModal';
+import {
+  ArrowBackIcon,
+  MoreVertIcon,
+  SendIcon,
+  TranslateIcon,
+  VideocamIcon,
+} from '../components/Icons';
 import { Layout } from '../components/Layout';
 import { VideoStage } from '../components/VideoStage';
 import type { Language, Message, Profile, TranslationResult } from '../types/models';
+import { formatMessageTime, getLanguageMeta } from '../utils/language';
 import { buildRoomId } from '../utils/roomId';
 
 interface MessageBubbleProps {
   message: Message;
   isOwn: boolean;
   readerLang: Language;
+  uiLang: Language;
+  compact: boolean;
   translation?: TranslationResult;
 }
 
-function MessageBubble({ message, isOwn, readerLang, translation }: MessageBubbleProps) {
+function MessageBubble({
+  message,
+  isOwn,
+  readerLang,
+  uiLang,
+  compact,
+  translation,
+}: MessageBubbleProps) {
   const { t } = useI18n();
   const [showOriginal, setShowOriginal] = useState(false);
 
@@ -34,22 +51,30 @@ function MessageBubble({ message, isOwn, readerLang, translation }: MessageBubbl
     );
   }
 
+  const msgLangMeta = getLanguageMeta(message.lang);
   const needsTranslation = !isOwn && message.lang !== readerLang;
   const displayText = needsTranslation
     ? (translation?.translatedText ?? t('translating'))
     : message.body;
   const isUntranslated = needsTranslation && Boolean(translation?.untranslated);
   const canExpandOriginal = needsTranslation && Boolean(translation) && !isUntranslated;
+  const timeText = formatMessageTime(message.createdAt, uiLang);
 
   return (
     <div
-      className={`msg-row ${isOwn ? 'msg-row--own' : 'msg-row--peer'}`}
+      className={`msg-row ${isOwn ? 'msg-row--own' : 'msg-row--peer'} ${
+        compact ? 'msg-row--compact' : ''
+      }`}
       data-testid={isOwn ? 'message-own' : 'message-peer'}
     >
-      <div className={`msg-bubble ${isOwn ? 'msg-bubble--own' : 'msg-bubble--peer'}`}>
-        <div className="msg-bubble__text" data-testid="message-text">
+      <div
+        className={`msg-bubble ${isOwn ? 'msg-bubble--own' : 'msg-bubble--peer'} ${
+          compact ? 'msg-bubble--compact' : ''
+        }`}
+      >
+        <p className="msg-bubble__text" data-testid="message-text">
           {displayText}
-        </div>
+        </p>
 
         {isUntranslated && (
           <div className="msg-bubble__meta">
@@ -57,7 +82,13 @@ function MessageBubble({ message, isOwn, readerLang, translation }: MessageBubbl
           </div>
         )}
 
-        {canExpandOriginal && (
+        {canExpandOriginal && compact && (
+          <p className="msg-bubble__compact-original" data-testid="original-text">
+            <span className="msg-bubble__orig-region">{msgLangMeta.region}</span> {message.body}
+          </p>
+        )}
+
+        {canExpandOriginal && !compact && (
           <div className="msg-bubble__original-wrap">
             <button
               type="button"
@@ -65,16 +96,31 @@ function MessageBubble({ message, isOwn, readerLang, translation }: MessageBubbl
               onClick={() => setShowOriginal((v) => !v)}
               data-testid="toggle-original-btn"
             >
-              {showOriginal ? t('hideOriginal') : t('showOriginal')}
+              <TranslateIcon size={14} />
+              <span>{showOriginal ? t('hideOriginal') : t('showOriginal')}</span>
             </button>
             {showOriginal && (
-              <div className="msg-bubble__original" data-testid="original-text">
-                {message.body}
+              <div className="msg-bubble__original-box">
+                <span className="msg-bubble__original-lang">
+                  <span className="msg-bubble__orig-region">{msgLangMeta.region}</span>{' '}
+                  {t('originalLangLabel', { lang: msgLangMeta.nativeName })}
+                </span>
+                <p className="msg-bubble__original" data-testid="original-text">
+                  {message.body}
+                </p>
               </div>
             )}
           </div>
         )}
       </div>
+
+      {!compact && (
+        <span className="msg-timestamp tabular-nums">
+          {isOwn
+            ? `${timeText} · ${t('sentInLang', { lang: msgLangMeta.nativeName })}`
+            : timeText}
+        </span>
+      )}
     </div>
   );
 }
@@ -91,12 +137,14 @@ export function ChatPage() {
     retentionDays,
     call,
     startCall,
+    hangUp,
     removeFriend,
     blockUser,
     sendTyping,
     clearCallError,
+    markRoomRead,
   } = useApp();
-  const { t } = useI18n();
+  const { lang: uiLang, t } = useI18n();
 
   const [messages, setMessages] = useState<Message[]>([]);
   const [translations, setTranslations] = useState<Record<string, TranslationResult>>({});
@@ -134,6 +182,13 @@ export function ChatPage() {
         .catch(() => {});
     }
   }, [friendship, friendId, bundle.backend.profiles]);
+
+  // Mark room read on mount & whenever new messages arrive
+  useEffect(() => {
+    if (roomId) {
+      markRoomRead(roomId);
+    }
+  }, [roomId, messages.length, markRoomRead]);
 
   // Load messages + subscribe to new ones
   useEffect(() => {
@@ -209,10 +264,16 @@ export function ChatPage() {
   if (!profile) return null;
 
   const peerName = peerProfile?.displayName ?? 'Friend';
+  const myLangMeta = getLanguageMeta(profile.lang);
+  const peerLangMeta = getLanguageMeta(peerProfile?.lang ?? profile.lang);
   const isOnline = isFriend && onlineUserIds.has(friendId);
   const isPeerTyping = isFriend && Boolean(typingByRoom[roomId]);
+  const isStartingCamera = call.peerId === friendId && call.state === 'starting_media';
   const showVideoStage =
-    call.peerId === friendId && call.state !== 'idle' && call.state !== 'ringing';
+    call.peerId === friendId &&
+    call.state !== 'idle' &&
+    call.state !== 'ringing' &&
+    call.state !== 'starting_media';
 
   const handleDraftChange = (value: string) => {
     setDraft(value);
@@ -269,80 +330,115 @@ export function ChatPage() {
     }
   };
 
+  const todayBannerText =
+    peerProfile && peerProfile.lang !== profile.lang
+      ? t('chatTodayAutoTranslate', {
+          peerLang: peerLangMeta.nativeName,
+          myLang: myLangMeta.nativeName,
+        })
+      : t('chatTodaySameLang', { lang: myLangMeta.nativeName });
+
   return (
     <Layout hideNav fullHeight>
-      <div className="chat-page" data-testid="chat-page">
-        <header className="chat-header">
-          <button
-            type="button"
-            className="btn btn--ghost btn--sm"
-            onClick={() => navigate('/friends')}
-            data-testid="chat-back-btn"
-          >
-            ← {t('chatBack')}
-          </button>
-
-          <div className="chat-header__peer">
-            <Avatar name={peerName} seed={friendId} size="sm" online={isOnline} />
-            <div className="chat-header__meta">
-              <div className="chat-header__name" data-testid="chat-peer-name">
-                {peerName}
-              </div>
-              <div className={`chat-header__status ${isOnline ? 'status-online' : 'muted'}`}>
-                {isOnline ? t('online') : t('offline')}
-              </div>
-            </div>
-          </div>
-
-          <div className="chat-header__actions">
-            <button
-              type="button"
-              className="btn btn--primary btn--sm"
-              disabled={!isFriend || call.state !== 'idle'}
-              onClick={handleStartCall}
-              data-testid="video-call-btn"
-            >
-              {t('startVideoCall')}
-            </button>
-
-            <div className="menu-wrap">
+      <div className={`chat-page ${showVideoStage ? 'chat-page--in-call' : ''}`} data-testid="chat-page">
+        {!showVideoStage && (
+          <header className="chat-header">
+            <div className="chat-header__left">
               <button
                 type="button"
-                className="btn btn--ghost btn--sm"
-                onClick={() => setMenuOpen((o) => !o)}
-                data-testid="chat-more-btn"
-                aria-label={t('moreActions')}
+                className="icon-btn"
+                onClick={() => navigate('/friends')}
+                aria-label={t('chatBack')}
+                data-testid="chat-back-btn"
               >
-                ⋯
+                <ArrowBackIcon size={22} />
               </button>
-              {menuOpen && (
-                <div className="dropdown-menu" data-testid="chat-more-menu">
-                  {isFriend && (
+
+              <Avatar name={peerName} seed={friendId} size="sm" online={isOnline} />
+
+              <div className="chat-header__meta">
+                <h1 className="chat-header__name" data-testid="chat-peer-name">
+                  {peerName}
+                </h1>
+                <p className={`chat-header__status ${isOnline ? 'status-online' : 'muted'}`}>
+                  {isOnline ? t('online') : t('offline')} ·{' '}
+                  <span className="chat-header__region">{peerLangMeta.region}</span>{' '}
+                  {peerLangMeta.nativeName}
+                </p>
+              </div>
+            </div>
+
+            <div className="chat-header__actions">
+              <button
+                type="button"
+                className="icon-btn icon-btn--primary"
+                disabled={!isFriend || call.state !== 'idle'}
+                onClick={handleStartCall}
+                aria-label={t('startVideoCall')}
+                title={t('startVideoCall')}
+                data-testid="video-call-btn"
+              >
+                <VideocamIcon size={20} />
+              </button>
+
+              <div className="menu-wrap">
+                <button
+                  type="button"
+                  className="icon-btn"
+                  onClick={() => setMenuOpen((o) => !o)}
+                  data-testid="chat-more-btn"
+                  aria-label={t('moreActions')}
+                >
+                  <MoreVertIcon size={20} />
+                </button>
+                {menuOpen && (
+                  <div className="dropdown-menu" data-testid="chat-more-menu">
+                    {isFriend && (
+                      <button
+                        type="button"
+                        className="dropdown-menu__item"
+                        onClick={() => setConfirmAction('remove')}
+                        data-testid="remove-friend-btn"
+                      >
+                        {t('removeFriend')}
+                      </button>
+                    )}
                     <button
                       type="button"
-                      className="dropdown-menu__item"
-                      onClick={() => setConfirmAction('remove')}
-                      data-testid="remove-friend-btn"
+                      className="dropdown-menu__item dropdown-menu__item--danger"
+                      onClick={() => setConfirmAction('block')}
+                      data-testid="block-user-btn"
                     >
-                      {t('removeFriend')}
+                      {t('blockUser')}
                     </button>
-                  )}
-                  <button
-                    type="button"
-                    className="dropdown-menu__item dropdown-menu__item--danger"
-                    onClick={() => setConfirmAction('block')}
-                    data-testid="block-user-btn"
-                  >
-                    {t('blockUser')}
-                  </button>
-                </div>
-              )}
+                  </div>
+                )}
+              </div>
             </div>
+          </header>
+        )}
+
+        {isStartingCamera && (
+          <div className="starting-camera-bar" role="status" data-testid="starting-camera-state">
+            <div className="starting-camera-bar__left">
+              <span className="spinner" aria-hidden="true" />
+              <span className="starting-camera-bar__text">{t('startingCamera')}</span>
+            </div>
+            <button
+              type="button"
+              className="btn btn--secondary btn--sm"
+              onClick={() => hangUp()}
+              data-testid="cancel-camera-btn"
+            >
+              {t('cancel')}
+            </button>
           </div>
-        </header>
+        )}
 
         {call.errorCode === 'media_permission' && (
-          <div className="banner-alert banner-alert--error">{t('mediaPermissionError')}</div>
+          <div className="banner-alert banner-alert--error" data-testid="call-media-error">
+            {t('mediaPermissionError')}
+          </div>
         )}
         {call.errorCode === 'blocked_or_not_friend' && (
           <div className="banner-alert banner-alert--error">{t('chatBlockedNotice')}</div>
@@ -350,7 +446,23 @@ export function ChatPage() {
 
         {showVideoStage && <VideoStage peerName={peerName} />}
 
-        <div className="chat-messages" data-testid="chat-messages">
+        <div
+          className={`chat-messages ${showVideoStage ? 'chat-messages--in-call' : ''}`}
+          data-testid="chat-messages"
+        >
+          {showVideoStage ? (
+            <div className="live-chat-label">
+              {t('liveChatHeader', {
+                peerLang: `${peerLangMeta.region} ${peerLangMeta.nativeName}`,
+                myLang: `${myLangMeta.region} ${myLangMeta.nativeName}`,
+              })}
+            </div>
+          ) : (
+            <div className="chat-day-pill-wrap">
+              <span className="chat-day-pill">{todayBannerText}</span>
+            </div>
+          )}
+
           {messages.length === 0 ? (
             <div className="chat-empty muted">{t('chatEmpty')}</div>
           ) : (
@@ -360,18 +472,28 @@ export function ChatPage() {
                 message={msg}
                 isOwn={msg.senderId === profile.id}
                 readerLang={profile.lang}
+                uiLang={uiLang}
+                compact={showVideoStage}
                 translation={translations[`${msg.id}:${profile.lang}`]}
               />
             ))
           )}
+
+          {isPeerTyping && (
+            <div className="chat-typing-row" data-testid="typing-indicator">
+              <div className="typing-dots" aria-hidden="true">
+                <span className="typing-dots__dot" />
+                <span className="typing-dots__dot" />
+                <span className="typing-dots__dot" />
+              </div>
+              <span className="chat-typing-row__text">
+                {t('typingWithName', { name: peerName })}
+              </span>
+            </div>
+          )}
+
           <div ref={listEndRef} />
         </div>
-
-        {isPeerTyping && (
-          <div className="chat-typing muted" data-testid="typing-indicator">
-            {t('typing')}
-          </div>
-        )}
 
         {(!isFriend || sendError) && (
           <div className="banner-alert banner-alert--error" data-testid="chat-blocked-banner">
@@ -380,23 +502,34 @@ export function ChatPage() {
         )}
 
         <form className="chat-composer" onSubmit={handleSend} data-testid="chat-composer">
+          <span className="composer-lang-chip" aria-hidden="true">
+            <span className="composer-lang-chip__region">{myLangMeta.region}</span>{' '}
+            {myLangMeta.compactLabel}
+          </span>
+
           <input
             type="text"
-            className="input chat-composer__input"
+            className="chat-composer__input"
             value={draft}
             onChange={(e) => handleDraftChange(e.target.value)}
-            placeholder={t('chatPlaceholder')}
+            placeholder={
+              showVideoStage
+                ? t('chatPlaceholder')
+                : t('chatPlaceholderPeer', { name: peerName, lang: myLangMeta.nativeName })
+            }
             disabled={!isFriend}
             maxLength={4000}
             data-testid="chat-input"
           />
+
           <button
             type="submit"
-            className="btn btn--primary"
+            className="icon-btn icon-btn--primary"
             disabled={!isFriend || !draft.trim() || sending}
+            aria-label={t('send')}
             data-testid="chat-send-btn"
           >
-            {t('send')}
+            <SendIcon size={20} />
           </button>
         </form>
       </div>
@@ -405,7 +538,7 @@ export function ChatPage() {
         open={confirmAction !== null}
         message={confirmAction === 'block' ? t('blockUserConfirm') : t('removeFriendConfirm')}
         confirmLabel={confirmAction === 'block' ? t('blockUser') : t('removeFriend')}
-        cancelLabel={t('decline')}
+        cancelLabel={t('cancel')}
         onConfirm={handleConfirmAction}
         onCancel={() => setConfirmAction(null)}
       />

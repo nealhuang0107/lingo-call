@@ -4,7 +4,9 @@ import { useApp } from '../context/AppContext';
 import { useI18n } from '../context/I18nContext';
 import { Avatar } from '../components/Avatar';
 import { Layout } from '../components/Layout';
+import { ShellHeader } from '../components/ShellHeader';
 import type { Profile } from '../types/models';
+import { getLanguageMeta } from '../utils/language';
 import { POST_LOGIN_REDIRECT_KEY } from './LoginPage';
 
 type AddStatus =
@@ -18,7 +20,7 @@ type AddStatus =
 
 export function AddFriendPage() {
   const { code = '' } = useParams<{ code: string }>();
-  const { bundle, session, loading, refreshSocial } = useApp();
+  const { bundle, session, profile, loading, refreshSocial } = useApp();
   const { t } = useI18n();
 
   const [target, setTarget] = useState<Profile | null>(null);
@@ -86,8 +88,8 @@ export function AddFriendPage() {
 
   if (loading) {
     return (
-      <Layout>
-        <div className="page">
+      <Layout header={<ShellHeader title={t('addFriendTitle')} />}>
+        <div className="page page--spacious">
           <div className="card center-box">...</div>
         </div>
       </Layout>
@@ -97,6 +99,9 @@ export function AddFriendPage() {
   if (!session) {
     return <Navigate to="/login" state={{ from: `/add/${code}` }} replace />;
   }
+
+  const myLangMeta = getLanguageMeta(profile?.lang ?? 'zh-TW');
+  const targetLangMeta = target ? getLanguageMeta(target.lang) : null;
 
   const handleSend = async () => {
     if (!target) return;
@@ -113,82 +118,127 @@ export function AddFriendPage() {
   };
 
   return (
-    <Layout>
-      <div className="page">
-        <header className="page-header">
-          <h1>{t('addFriendTitle')}</h1>
-        </header>
-
-        <section className="card center-box" data-testid="add-friend-card">
-          {status === 'loading' && <p className="muted">...</p>}
+    <Layout header={<ShellHeader title={t('addFriendTitle')} />}>
+      <div className="page page--spacious">
+        <article className="card request-card" data-testid="add-friend-card">
+          {status === 'loading' && <p className="muted center-text">...</p>}
 
           {status === 'not_found' && (
-            <>
+            <div className="center-box">
               <p className="alert alert--error">{t('userNotFound')}</p>
-              <Link to="/friends" className="btn btn--ghost">
+              <Link to="/friends" className="btn btn--secondary btn--full">
                 {t('backToFriends')}
               </Link>
-            </>
+            </div>
           )}
 
           {status === 'self' && (
-            <>
+            <div className="center-box">
               <p>{t('cannotAddSelf')}</p>
-              <Link to="/friends" className="btn btn--ghost">
+              <Link to="/friends" className="btn btn--secondary btn--full">
                 {t('backToFriends')}
               </Link>
-            </>
+            </div>
           )}
 
           {status === 'blocked' && (
-            <>
+            <div className="center-box">
               <p className="alert alert--error">{t('cannotInviteBlocked')}</p>
-              <Link to="/friends" className="btn btn--ghost">
+              <Link to="/friends" className="btn btn--secondary btn--full">
                 {t('backToFriends')}
               </Link>
-            </>
+            </div>
           )}
 
-          {status === 'already_friends' && target && (
+          {status === 'already_friends' && target && targetLangMeta && (
             <>
-              <Avatar name={target.displayName} seed={target.id} size="lg" />
-              <p>{t('alreadyFriends')}</p>
-              <Link to={`/chat/${target.id}`} className="btn btn--primary">
+              <header className="request-card__head">
+                <Avatar name={target.displayName} seed={target.id} size="header" />
+                <div className="request-card__info">
+                  <h2 className="request-card__title">{target.displayName}</h2>
+                  <div className="request-card__meta">
+                    <span className="lang-pill lang-pill--subtle">
+                      <span className="lang-pill__region">{targetLangMeta.region}</span>{' '}
+                      {targetLangMeta.nativeName}
+                    </span>
+                  </div>
+                </div>
+              </header>
+              <div className="request-card__note">
+                <p>{t('alreadyFriends')}</p>
+              </div>
+              <Link to={`/chat/${target.id}`} className="btn btn--primary btn--full">
                 {t('goToChat')}
               </Link>
             </>
           )}
 
-          {status === 'ready' && target && (
+          {status === 'ready' && target && targetLangMeta && (
             <>
-              <Avatar name={target.displayName} seed={target.id} size="lg" />
-              <h2 data-testid="add-friend-prompt">
-                {t('addFriendPrompt', { name: target.displayName })}
-              </h2>
-              <button
-                type="button"
-                className="btn btn--primary"
-                onClick={handleSend}
-                disabled={submitting}
-                data-testid="send-friend-request-btn"
-              >
-                {t('sendRequest')}
-              </button>
+              <header className="request-card__head">
+                <Avatar name={target.displayName} seed={target.id} size="header" />
+                <div className="request-card__info">
+                  <h2 className="request-card__title" data-testid="add-friend-prompt">
+                    {t('addFriendPrompt', { name: target.displayName })}
+                  </h2>
+                  <div className="request-card__meta">
+                    <span className="lang-pill lang-pill--subtle">
+                      <span className="lang-pill__region">{targetLangMeta.region}</span>{' '}
+                      {targetLangMeta.nativeName}
+                    </span>
+                  </div>
+                </div>
+              </header>
+
+              <div className="request-card__note">
+                <p>
+                  {t('requestAutoTranslateNote', {
+                    name: target.displayName,
+                    lang: myLangMeta.nativeName,
+                  })}
+                </p>
+              </div>
+
+              <footer className="request-card__actions">
+                <Link to="/friends" className="btn btn--secondary">
+                  {t('cancel')}
+                </Link>
+                <button
+                  type="button"
+                  className="btn btn--primary"
+                  onClick={handleSend}
+                  disabled={submitting}
+                  data-testid="send-friend-request-btn"
+                >
+                  {t('sendRequest')}
+                </button>
+              </footer>
             </>
           )}
 
-          {status === 'sent' && target && (
+          {status === 'sent' && target && targetLangMeta && (
             <>
-              <Avatar name={target.displayName} seed={target.id} size="lg" />
+              <header className="request-card__head">
+                <Avatar name={target.displayName} seed={target.id} size="header" />
+                <div className="request-card__info">
+                  <h2 className="request-card__title">{target.displayName}</h2>
+                  <div className="request-card__meta">
+                    <span className="lang-pill lang-pill--subtle">
+                      <span className="lang-pill__region">{targetLangMeta.region}</span>{' '}
+                      {targetLangMeta.nativeName}
+                    </span>
+                  </div>
+                </div>
+              </header>
               <p className="alert alert--success" data-testid="request-sent-notice">
                 {t('requestSent')}
               </p>
-              <Link to="/friends" className="btn btn--primary">
+              <Link to="/friends" className="btn btn--primary btn--full">
                 {t('backToFriends')}
               </Link>
             </>
           )}
-        </section>
+        </article>
       </div>
     </Layout>
   );

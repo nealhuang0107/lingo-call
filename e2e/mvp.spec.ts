@@ -12,7 +12,7 @@ test.describe('lingo-call MVP E2E (Demo mode, two isolated BrowserContexts)', ()
       // 1. User A logs in as Alice (zh-TW)
       await gotoA('./');
       await expect(pageA.getByTestId('demo-banner')).toBeVisible();
-      await pageA.getByTestId('login-lang-select').selectOption('zh-TW');
+      await pageA.getByTestId('login-lang-zh-TW').click();
       await pageA.getByTestId('demo-nickname-input').fill('Alice');
       await pageA.getByTestId('demo-login-btn').click();
       await expect(pageA.getByTestId('friends-list-section')).toBeVisible();
@@ -26,7 +26,7 @@ test.describe('lingo-call MVP E2E (Demo mode, two isolated BrowserContexts)', ()
       // 3. User B opens A's invite link -> prompted to log in first -> logs in as Bob (vi) -> sends request
       await gotoB(inviteLink);
       await expect(pageB.getByTestId('demo-nickname-input')).toBeVisible();
-      await pageB.getByTestId('login-lang-select').selectOption('vi');
+      await pageB.getByTestId('login-lang-vi').click();
       await pageB.getByTestId('demo-nickname-input').fill('Bob');
       await pageB.getByTestId('demo-login-btn').click();
 
@@ -123,7 +123,7 @@ test.describe('lingo-call MVP E2E (Demo mode, two isolated BrowserContexts)', ()
 
     try {
       await tab1.goto('./?as=alice');
-      await tab1.getByTestId('login-lang-select').selectOption('zh-TW');
+      await tab1.getByTestId('login-lang-zh-TW').click();
       await tab1.getByTestId('demo-nickname-input').fill('AliceTab');
       await tab1.getByTestId('demo-login-btn').click();
       await tab1.getByTestId('nav-invite').click();
@@ -131,7 +131,7 @@ test.describe('lingo-call MVP E2E (Demo mode, two isolated BrowserContexts)', ()
 
       // Open Tab 2 with ?as=bob first, then paste Alice's invite link (without ?as) — sessionStorage keeps bob's slot!
       await tab2.goto('./?as=bob');
-      await tab2.getByTestId('login-lang-select').selectOption('en');
+      await tab2.getByTestId('login-lang-en').click();
       await tab2.getByTestId('demo-nickname-input').fill('BobTab');
       await tab2.getByTestId('demo-login-btn').click();
       await tab2.goto(inviteLink);
@@ -147,6 +147,68 @@ test.describe('lingo-call MVP E2E (Demo mode, two isolated BrowserContexts)', ()
       await expect(tab2.getByTestId('friends-list-section')).toContainText('AliceTab');
     } finally {
       await context.close();
+    }
+  });
+
+  test('shows starting-camera state with cancel button while getUserMedia is pending and error if denied', async ({
+    browser,
+  }) => {
+    const pair = await createDemoPair(browser);
+    const { pageA, pageB, gotoA, gotoB } = pair;
+
+    try {
+      await gotoA('./');
+      await pageA.getByTestId('login-lang-zh-TW').click();
+      await pageA.getByTestId('demo-nickname-input').fill('CamA');
+      await pageA.getByTestId('demo-login-btn').click();
+      await pageA.getByTestId('nav-invite').click();
+      const inviteLink = await pageA.getByTestId('invite-link-input').inputValue();
+
+      await gotoB(inviteLink);
+      await pageB.getByTestId('login-lang-en').click();
+      await pageB.getByTestId('demo-nickname-input').fill('CamB');
+      await pageB.getByTestId('demo-login-btn').click();
+      await pageB.getByTestId('send-friend-request-btn').click();
+
+      await pageA.getByTestId('nav-requests').click();
+      await pageA.getByTestId('accept-request-btn').click();
+      await pageA.getByTestId('nav-friends').click();
+      await pageA.getByTestId('friends-list-section').getByText('CamB').click();
+
+      // Stub getUserMedia to hang indefinitely so we can assert the pending state and cancel it
+      await pageA.evaluate(() => {
+        Object.defineProperty(navigator, 'mediaDevices', {
+          configurable: true,
+          value: {
+            getUserMedia: () => new Promise(() => {}),
+          },
+        });
+      });
+
+      await pageA.getByTestId('video-call-btn').click();
+      await expect(pageA.getByTestId('starting-camera-state')).toBeVisible();
+      await expect(pageA.getByTestId('starting-camera-state')).toContainText('正在啟動相機…');
+      await pageA.getByTestId('cancel-camera-btn').click();
+      await expect(pageA.getByTestId('starting-camera-state')).toBeHidden();
+      await expect(pageA.getByTestId('video-call-btn')).toBeEnabled();
+
+      // Now stub getUserMedia to reject -> existing media permission error appears
+      await pageA.evaluate(() => {
+        Object.defineProperty(navigator, 'mediaDevices', {
+          configurable: true,
+          value: {
+            getUserMedia: async () => {
+              throw new DOMException('Denied', 'NotAllowedError');
+            },
+          },
+        });
+      });
+
+      await pageA.getByTestId('video-call-btn').click();
+      await expect(pageA.getByTestId('call-media-error')).toBeVisible();
+      await expect(pageA.getByTestId('starting-camera-state')).toBeHidden();
+    } finally {
+      await pair.close();
     }
   });
 });

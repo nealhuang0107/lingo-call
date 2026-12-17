@@ -117,6 +117,7 @@ export interface AuthSession {
 
 export type CallState =
   | 'idle'
+  | 'starting_media'
   | 'calling'
   | 'ringing'
   | 'connecting'

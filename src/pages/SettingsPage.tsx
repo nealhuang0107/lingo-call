@@ -1,11 +1,32 @@
 import React, { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useApp } from '../context/AppContext';
 import { useI18n } from '../context/I18nContext';
 import { Avatar } from '../components/Avatar';
 import { ConfirmModal } from '../components/ConfirmModal';
-import { LanguageSelect } from '../components/LanguageSelect';
+import {
+  BlockIcon,
+  ChevronRightIcon,
+  DeleteSweepIcon,
+  LogoutIcon,
+  OpenInNewIcon,
+  PersonRemoveIcon,
+  ShieldIcon,
+} from '../components/Icons';
 import { Layout } from '../components/Layout';
-import { RETENTION_OPTIONS, type Language, type RetentionDays } from '../types/models';
+import { ShellHeader } from '../components/ShellHeader';
+import {
+  RETENTION_OPTIONS,
+  SUPPORTED_LANGUAGES,
+  type Language,
+  type RetentionDays,
+} from '../types/models';
+
+const LANG_LABEL_KEY: Record<Language, 'langZhTW' | 'langEn' | 'langVi'> = {
+  'zh-TW': 'langZhTW',
+  en: 'langEn',
+  vi: 'langVi',
+};
 
 export function SettingsPage() {
   const {
@@ -13,9 +34,11 @@ export function SettingsPage() {
     blocks,
     retentionDays,
     ringtoneEnabled,
+    theme,
     updateProfile,
     setRetentionDays,
     setRingtoneEnabled,
+    setTheme,
     unblockUser,
     deleteAllMyMessages,
     deleteAccount,
@@ -24,26 +47,33 @@ export function SettingsPage() {
   const { t } = useI18n();
 
   const [displayName, setDisplayName] = useState(profile?.displayName ?? '');
-  const [lang, setLang] = useState<Language>(profile?.lang ?? 'zh-TW');
   const [savedNotice, setSavedNotice] = useState(false);
   const [deletedNotice, setDeletedNotice] = useState(false);
+  const [blockedOpen, setBlockedOpen] = useState(false);
   const [confirmKind, setConfirmKind] = useState<'messages' | 'account' | null>(null);
 
   useEffect(() => {
     if (profile) {
       setDisplayName(profile.displayName);
-      setLang(profile.lang);
     }
   }, [profile]);
 
   if (!profile) return null;
 
-  const handleSaveProfile = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!displayName.trim()) return;
-    await updateProfile({ displayName: displayName.trim(), lang });
+  const isNameDirty = displayName.trim().length > 0 && displayName.trim() !== profile.displayName;
+
+  const handleSaveName = async (e?: React.FormEvent) => {
+    e?.preventDefault();
+    const trimmed = displayName.trim();
+    if (!trimmed || trimmed === profile.displayName) return;
+    await updateProfile({ displayName: trimmed });
     setSavedNotice(true);
     setTimeout(() => setSavedNotice(false), 2000);
+  };
+
+  const handleSelectLanguage = async (nextLang: Language) => {
+    if (nextLang === profile.lang) return;
+    await updateProfile({ lang: nextLang });
   };
 
   const handleDangerConfirm = async () => {
@@ -58,149 +88,237 @@ export function SettingsPage() {
     }
   };
 
-  return (
-    <Layout>
-      <div className="page">
-        <header className="page-header">
-          <h1>{t('settingsTitle')}</h1>
-        </header>
+  const formatRetentionOption = (days: RetentionDays): string => {
+    if (days === 1) return t('retentionDaySingle');
+    return t('retentionDaysOption', { days });
+  };
 
-        <section className="card section">
-          <h2 className="section__title">{t('profileSection')}</h2>
-          <div className="profile-preview">
-            <Avatar name={displayName || profile.displayName} seed={profile.id} size="lg" />
-            <div>
-              <div className="list-item__title">{profile.displayName}</div>
-              <div className="muted">
-                {t('myFriendCode')}: <strong>{profile.friendCode}</strong>
+  return (
+    <Layout
+      header={<ShellHeader title={t('settingsTitle')} subtitle={t('settingsSubtitle')} />}
+    >
+      <div className="page page--compact">
+        {/* Profile & Language */}
+        <section className="settings-section">
+          <h2 className="settings-section-label">{t('profileAndLangSection')}</h2>
+          <article className="card settings-card">
+            <form onSubmit={handleSaveName} className="field">
+              <div className="field__label-row">
+                <label htmlFor="settings-name" className="field__label">
+                  {t('displayNameLabel')}
+                </label>
+                {savedNotice && <span className="status-online">{t('saved')}</span>}
+              </div>
+              <div className="settings-name-row">
+                <input
+                  id="settings-name"
+                  type="text"
+                  className="input"
+                  value={displayName}
+                  onChange={(e) => setDisplayName(e.target.value)}
+                  onBlur={() => {
+                    if (isNameDirty) handleSaveName().catch(() => {});
+                  }}
+                  maxLength={32}
+                  data-testid="settings-name-input"
+                />
+                {isNameDirty && (
+                  <button
+                    type="submit"
+                    className="btn btn--primary btn--sm"
+                    data-testid="save-profile-btn"
+                  >
+                    {t('saveProfile')}
+                  </button>
+                )}
+              </div>
+            </form>
+
+            <div className="field">
+              <span className="field__label">{t('languageLabel')}</span>
+              <div
+                role="group"
+                aria-label={t('languageLabel')}
+                className="segmented-grid"
+                data-testid="settings-lang-group"
+              >
+                {SUPPORTED_LANGUAGES.map((code) => (
+                  <button
+                    key={code}
+                    type="button"
+                    className={`segmented-grid__btn ${profile.lang === code ? 'is-active' : ''}`}
+                    onClick={() => handleSelectLanguage(code)}
+                    aria-pressed={profile.lang === code}
+                    data-testid={`settings-lang-${code}`}
+                  >
+                    {t(LANG_LABEL_KEY[code])}
+                  </button>
+                ))}
               </div>
             </div>
-          </div>
 
-          <form onSubmit={handleSaveProfile} className="stack">
-            <div className="field">
-              <label htmlFor="settings-name" className="field__label">
-                {t('displayNameLabel')}
-              </label>
-              <input
-                id="settings-name"
-                type="text"
-                className="input"
-                value={displayName}
-                onChange={(e) => setDisplayName(e.target.value)}
-                maxLength={32}
-                data-testid="settings-name-input"
-              />
-            </div>
-
-            <div className="field">
-              <label htmlFor="settings-lang" className="field__label">
-                {t('languageLabel')}
-              </label>
-              <LanguageSelect
-                id="settings-lang"
-                value={lang}
-                onChange={setLang}
-                testId="settings-lang-select"
-              />
-            </div>
-
-            <div className="btn-row">
-              <button type="submit" className="btn btn--primary" data-testid="save-profile-btn">
-                {t('saveProfile')}
-              </button>
-              {savedNotice && <span className="status-online">{t('saved')}</span>}
-            </div>
-          </form>
-        </section>
-
-        <section className="card section">
-          <h2 className="section__title">{t('retentionSection')}</h2>
-          <p className="muted">{t('retentionDesc')}</p>
-          <div className="segmented" role="radiogroup" aria-label={t('retentionSection')}>
-            {RETENTION_OPTIONS.map((days: RetentionDays) => (
+            <div className="settings-row settings-row--divided">
+              <div className="settings-row__text">
+                <span className="settings-row__title">{t('darkModeLabel')}</span>
+                <span className="settings-row__sub">{t('darkModeSubtitle')}</span>
+              </div>
               <button
-                key={days}
                 type="button"
-                className={`segmented__btn ${retentionDays === days ? 'is-active' : ''}`}
-                onClick={() => setRetentionDays(days)}
-                data-testid={`retention-${days}`}
+                role="switch"
+                aria-checked={theme === 'dark'}
+                aria-label={t('darkModeLabel')}
+                className={`switch ${theme === 'dark' ? 'is-on' : ''}`}
+                onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
+                data-testid="dark-mode-toggle"
               >
-                {t('retentionDaysOption', { days })}
+                <span className="switch__knob" />
               </button>
-            ))}
-          </div>
+            </div>
+          </article>
         </section>
 
-        <section className="card section">
-          <h2 className="section__title">{t('callSection')}</h2>
-          <label className="toggle-row">
-            <span>{t('ringtoneToggleLabel')}</span>
-            <input
-              type="checkbox"
-              checked={ringtoneEnabled}
-              onChange={(e) => setRingtoneEnabled(e.target.checked)}
-              data-testid="ringtone-checkbox"
-            />
-          </label>
+        {/* Privacy & Safety */}
+        <section className="settings-section">
+          <h2 className="settings-section-label">{t('privacySafetySection')}</h2>
+          <article className="card settings-card">
+            <div className="field">
+              <span className="field__label">{t('retentionSection')}</span>
+              <div
+                role="radiogroup"
+                aria-label={t('retentionSection')}
+                className="segmented-grid"
+              >
+                {RETENTION_OPTIONS.map((days) => (
+                  <button
+                    key={days}
+                    type="button"
+                    className={`segmented-grid__btn ${retentionDays === days ? 'is-active' : ''}`}
+                    onClick={() => setRetentionDays(days)}
+                    aria-pressed={retentionDays === days}
+                    data-testid={`retention-${days}`}
+                  >
+                    {formatRetentionOption(days)}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="settings-row settings-row--divided">
+              <div className="settings-row__text">
+                <span className="settings-row__title">{t('ringtoneToggleLabel')}</span>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={ringtoneEnabled}
+                aria-label={t('ringtoneToggleLabel')}
+                className={`switch ${ringtoneEnabled ? 'is-on' : ''}`}
+                onClick={() => setRingtoneEnabled(!ringtoneEnabled)}
+                data-testid="ringtone-checkbox"
+              >
+                <span className="switch__knob" />
+              </button>
+            </div>
+
+            <div className="settings-row-group settings-row--divided">
+              <button
+                type="button"
+                className="settings-link-row"
+                onClick={() => setBlockedOpen((v) => !v)}
+                aria-expanded={blockedOpen}
+                data-testid="blocked-users-toggle"
+              >
+                <span className="settings-link-row__left">
+                  <BlockIcon size={20} className="settings-link-row__icon" />
+                  <span>{t('blockedUsersTitle')}</span>
+                </span>
+                <span className="settings-link-row__right">
+                  <span className="tabular-nums">{blocks.length}</span>
+                  <ChevronRightIcon
+                    size={18}
+                    className={`settings-chevron ${blockedOpen ? 'is-open' : ''}`}
+                  />
+                </span>
+              </button>
+
+              {blockedOpen && (
+                <div className="blocked-drawer" data-testid="blocked-users-list">
+                  {blocks.length === 0 ? (
+                    <p className="muted">{t('blockedUsersEmpty')}</p>
+                  ) : (
+                    <ul className="stack stack--sm">
+                      {blocks.map((b) => {
+                        const name = b.blockedProfile?.displayName ?? b.blockedId;
+                        return (
+                          <li key={b.blockedId} className="blocked-item">
+                            <div className="blocked-item__left">
+                              <Avatar name={name} seed={b.blockedId} size="sm" />
+                              <span className="blocked-item__name">{name}</span>
+                            </div>
+                            <button
+                              type="button"
+                              className="btn btn--secondary btn--sm"
+                              onClick={() => unblockUser(b.blockedId)}
+                              data-testid={`unblock-${b.blockedId}`}
+                            >
+                              {t('unblockUser')}
+                            </button>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  )}
+                </div>
+              )}
+            </div>
+
+            <Link to="/privacy" className="settings-link-row settings-link-row--primary settings-row--divided">
+              <span className="settings-link-row__left">
+                <ShieldIcon size={20} />
+                <span>{t('privacyLinkLabel')}</span>
+              </span>
+              <OpenInNewIcon size={18} />
+            </Link>
+          </article>
         </section>
 
-        <section className="card section">
-          <h2 className="section__title">{t('blockedUsersTitle')}</h2>
-          {blocks.length === 0 ? (
-            <p className="muted">{t('blockedUsersEmpty')}</p>
-          ) : (
-            <ul className="list">
-              {blocks.map((b) => {
-                const name = b.blockedProfile?.displayName ?? b.blockedId;
-                return (
-                  <li key={b.blockedId} className="list-item">
-                    <div className="list-item__left">
-                      <Avatar name={name} seed={b.blockedId} size="sm" />
-                      <span>{name}</span>
-                    </div>
-                    <button
-                      type="button"
-                      className="btn btn--ghost btn--sm"
-                      onClick={() => unblockUser(b.blockedId)}
-                      data-testid={`unblock-${b.blockedId}`}
-                    >
-                      {t('unblockUser')}
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-        </section>
+        {/* Data & Account */}
+        <section className="settings-section">
+          <h2 className="settings-section-label settings-section-label--error">
+            {t('dangerSection')}
+          </h2>
 
-        <section className="card section">
-          <h2 className="section__title">{t('dangerSection')}</h2>
           {deletedNotice && <p className="alert alert--success">{t('messagesDeleted')}</p>}
-          <div className="stack">
+
+          <div className="stack stack--sm">
             <button
               type="button"
-              className="btn btn--outline"
+              className="btn btn--danger-outline btn--full"
               onClick={() => setConfirmKind('messages')}
               data-testid="delete-messages-btn"
             >
-              {t('deleteAllMessages')}
+              <DeleteSweepIcon size={18} />
+              <span>{t('deleteAllMessages')}</span>
             </button>
+
             <button
               type="button"
-              className="btn btn--danger"
+              className="btn btn--danger btn--full"
               onClick={() => setConfirmKind('account')}
               data-testid="delete-account-btn"
             >
-              {t('deleteAccount')}
+              <PersonRemoveIcon size={18} />
+              <span>{t('deleteAccount')}</span>
             </button>
+
             <button
               type="button"
-              className="btn btn--ghost"
+              className="btn btn--ghost btn--full"
               onClick={() => signOut()}
               data-testid="logout-btn"
             >
-              {t('logoutButton')}
+              <LogoutIcon size={18} />
+              <span>{t('logoutButton')}</span>
             </button>
           </div>
         </section>
@@ -212,7 +330,7 @@ export function SettingsPage() {
           confirmKind === 'account' ? t('deleteAccountConfirm') : t('deleteAllMessagesConfirm')
         }
         confirmLabel={confirmKind === 'account' ? t('deleteAccount') : t('deleteAllMessages')}
-        cancelLabel={t('decline')}
+        cancelLabel={t('cancel')}
         onConfirm={handleDangerConfirm}
         onCancel={() => setConfirmKind(null)}
       />

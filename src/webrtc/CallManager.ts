@@ -44,6 +44,7 @@ export class CallManager {
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private hasRetriedReconnect = false;
   private disposed = false;
+  private mediaRequestSeq = 0;
 
   private snapshot: CallSnapshot = {
     state: 'idle',
@@ -126,27 +127,51 @@ export class CallManager {
     }
   }
 
-  private async acquireMedia(facingMode: 'user' | 'environment' = 'user'): Promise<MediaStream | null> {
+  private async acquireMedia(
+    facingMode: 'user' | 'environment' = 'user',
+    reqSeq?: number,
+  ): Promise<MediaStream | null> {
+    const isCancelled = () =>
+      this.disposed || (reqSeq !== undefined && this.mediaRequestSeq !== reqSeq);
+
+    const finalizeStream = (stream: MediaStream): MediaStream | null => {
+      if (isCancelled()) {
+        this.stopStream(stream);
+        return null;
+      }
+      return stream;
+    };
+
     if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
-      this.update({ errorCode: 'media_permission' });
+      if (!isCancelled()) {
+        this.update({ errorCode: 'media_permission' });
+      }
       return null;
     }
     try {
-      return await navigator.mediaDevices.getUserMedia({
+      const stream = await navigator.mediaDevices.getUserMedia({
         video: { facingMode },
         audio: true,
       });
+      return finalizeStream(stream);
     } catch {
+      if (isCancelled()) return null;
       try {
         // Fallback without facingMode constraint (e.g. desktop webcams / fake devices)
-        return await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
+        const stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
+        return finalizeStream(stream);
       } catch {
+        if (isCancelled()) return null;
         // Brief retry in case camera device is still releasing from a just-ended call
         await new Promise((r) => setTimeout(r, 250));
+        if (isCancelled()) return null;
         try {
-          return await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
+          const stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
+          return finalizeStream(stream);
         } catch {
-          this.update({ errorCode: 'media_permission' });
+          if (!isCancelled()) {
+            this.update({ errorCode: 'media_permission' });
+          }
           return null;
         }
       }
@@ -157,11 +182,36 @@ export class CallManager {
     if (this.snapshot.state !== 'idle') return;
     this.clearError();
 
-    const localStream = await this.acquireMedia('user');
-    if (!localStream) return;
+    const reqSeq = ++this.mediaRequestSeq;
+    this.hasRetriedReconnect = false;
+    this.update({
+      state: 'starting_media',
+      callId: null,
+      peerId,
+      roomId,
+      isInitiator: true,
+      localStream: null,
+      remoteStream: null,
+      muted: false,
+      cameraOff: false,
+      facingMode: 'user',
+      errorCode: null,
+    });
+
+    const localStream = await this.acquireMedia('user', reqSeq);
+    if (!localStream) {
+      if (this.mediaRequestSeq === reqSeq && this.getSnapshot().state === 'starting_media') {
+        this.resetToIdle('media_permission');
+      }
+      return;
+    }
+
+    if (this.mediaRequestSeq !== reqSeq || this.getSnapshot().state !== 'starting_media') {
+      this.stopStream(localStream);
+      return;
+    }
 
     const callId = createCallId();
-    this.hasRetriedReconnect = false;
     this.update({
       state: 'calling',
       callId,
@@ -214,9 +264,13 @@ export class CallManager {
     if (!callId || !peerId || !roomId) return;
 
     this.clearTimers();
-    const localStream = await this.acquireMedia('user');
+    const reqSeq = ++this.mediaRequestSeq;
+    const localStream = await this.acquireMedia('user', reqSeq);
     if (!localStream) {
       await this.declineIncomingCall();
+      if (!this.disposed) {
+        this.update({ errorCode: 'media_permission' });
+      }
       return;
     }
 
@@ -263,6 +317,8 @@ export class CallManager {
   async hangUp(): Promise<void> {
     const { callId, peerId, roomId, state } = this.snapshot;
     if (state === 'idle') return;
+
+    this.mediaRequestSeq++;
 
     if (callId && peerId && roomId) {
       await this.options.backend.signaling
@@ -610,6 +666,7 @@ export class CallManager {
   }
 
   dispose(): void {
+    this.mediaRequestSeq++;
     this.resetToIdle(null);
     this.disposed = true;
   }
