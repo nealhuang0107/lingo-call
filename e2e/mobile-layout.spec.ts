@@ -15,14 +15,14 @@ test.describe('Mobile layout (390x844)', () => {
     try {
       // Login A and B
       await gotoA('./');
-      await pageA.getByTestId('login-lang-select').selectOption('zh-TW');
+      await pageA.getByTestId('login-lang-zh-TW').click();
       await pageA.getByTestId('demo-nickname-input').fill('MobileA');
       await pageA.getByTestId('demo-login-btn').click();
       await pageA.getByTestId('nav-invite').click();
       const inviteLink = await pageA.getByTestId('invite-link-input').inputValue();
 
       await gotoB(inviteLink);
-      await pageB.getByTestId('login-lang-select').selectOption('en');
+      await pageB.getByTestId('login-lang-en').click();
       await pageB.getByTestId('demo-nickname-input').fill('MobileB');
       await pageB.getByTestId('demo-login-btn').click();
       await pageB.getByTestId('send-friend-request-btn').click();

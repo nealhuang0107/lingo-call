@@ -4,6 +4,7 @@ import { I18nProvider } from './context/I18nContext';
 import { AppProvider, useApp } from './context/AppContext';
 import { LoginPage } from './pages/LoginPage';
 import { FriendsPage } from './pages/FriendsPage';
+import { RequestsPage } from './pages/RequestsPage';
 import { InvitePage } from './pages/InvitePage';
 import { AddFriendPage } from './pages/AddFriendPage';
 import { ChatPage } from './pages/ChatPage';
@@ -39,6 +40,14 @@ function AppRoutes() {
         element={
           <RequireAuth>
             <FriendsPage />
+          </RequireAuth>
+        }
+      />
+      <Route
+        path="/requests"
+        element={
+          <RequireAuth>
+            <RequestsPage />
           </RequireAuth>
         }
       />

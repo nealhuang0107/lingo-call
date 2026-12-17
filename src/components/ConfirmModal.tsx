@@ -22,11 +22,11 @@ export function ConfirmModal({
   return (
     <div className="modal-backdrop" role="dialog" aria-modal="true" data-testid="confirm-modal">
       <div className="modal-card confirm-modal">
-        <p>{message}</p>
+        <p className="confirm-modal__message">{message}</p>
         <div className="confirm-modal__actions">
           <button
             type="button"
-            className="btn btn--ghost"
+            className="btn btn--secondary"
             onClick={onCancel}
             data-testid="confirm-cancel-btn"
           >

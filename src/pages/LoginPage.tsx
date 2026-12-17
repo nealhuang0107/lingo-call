@@ -2,11 +2,24 @@ import React, { useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useApp } from '../context/AppContext';
 import { useI18n } from '../context/I18nContext';
-import { LanguageSelect } from '../components/LanguageSelect';
+import {
+  CopyIcon,
+  ForumIcon,
+  GoogleIcon,
+  LockIcon,
+  MailIcon,
+  PersonIcon,
+} from '../components/Icons';
 import { Layout } from '../components/Layout';
 import type { Language } from '../types/models';
 
 export const POST_LOGIN_REDIRECT_KEY = 'lingo-call:post-login-redirect';
+
+const LANG_OPTIONS: ReadonlyArray<{ code: Language; shortLabelKey: 'langZhShort' | 'langEn' | 'langVi' }> = [
+  { code: 'zh-TW', shortLabelKey: 'langZhShort' },
+  { code: 'en', shortLabelKey: 'langEn' },
+  { code: 'vi', shortLabelKey: 'langVi' },
+];
 
 export function LoginPage() {
   const { bundle, signInDemo } = useApp();
@@ -101,124 +114,160 @@ export function LoginPage() {
 
   return (
     <Layout hideNav>
-      <div className="auth-page">
-        <div className="card auth-card">
-          <div className="auth-card__brand">
-            <div className="brand-mark" aria-hidden="true">
-              LC
-            </div>
-            <h1>{t('loginTitle')}</h1>
-            <p className="muted">{t('tagline')}</p>
+      <div className="login-page">
+        <header className="login-topbar">
+          <div className="badge-pill badge-pill--primary">
+            <LockIcon size={15} />
+            <span>{t('friendsOnlyBadge')}</span>
           </div>
 
-          <div className="field">
-            <label htmlFor="login-lang" className="field__label">
-              {t('loginLangLabel')}
-            </label>
-            <LanguageSelect
-              id="login-lang"
-              value={lang}
-              onChange={handleLanguageChange}
-              testId="login-lang-select"
-            />
-          </div>
-
-          {isDemo ? (
-            <form onSubmit={handleDemoSubmit} className="stack">
-              <div className="field">
-                <label htmlFor="demo-nickname" className="field__label">
-                  {t('loginNicknameLabel')}
-                </label>
-                <input
-                  id="demo-nickname"
-                  type="text"
-                  className="input"
-                  value={nickname}
-                  onChange={(e) => setNickname(e.target.value)}
-                  placeholder={t('loginNicknamePlaceholder')}
-                  autoFocus
-                  maxLength={32}
-                  data-testid="demo-nickname-input"
-                />
-              </div>
-
-              {error && <p className="alert alert--error">{error}</p>}
-
+          <div
+            role="group"
+            aria-label={t('loginLangLabel')}
+            className="lang-pill-group"
+            data-testid="login-lang-group"
+          >
+            {LANG_OPTIONS.map((opt) => (
               <button
-                type="submit"
-                className="btn btn--primary btn--full"
-                disabled={submitting}
-                data-testid="demo-login-btn"
+                key={opt.code}
+                type="button"
+                className={`lang-pill-group__btn ${lang === opt.code ? 'is-active' : ''}`}
+                onClick={() => handleLanguageChange(opt.code)}
+                aria-pressed={lang === opt.code}
+                data-testid={`login-lang-${opt.code}`}
               >
-                {t('loginDemoButton')}
+                {t(opt.shortLabelKey)}
               </button>
+            ))}
+          </div>
+        </header>
 
-              <div className="info-box">
-                <p>{t('demoHint')}</p>
-                <p className="muted">{t('demoSwitchHint')}</p>
-                <button
-                  type="button"
-                  className="btn btn--ghost btn--sm"
-                  onClick={handleCopySecondTabUrl}
-                >
-                  {copiedSecondUrl ? t('copied') : t('demoCopySecondTab')}
-                </button>
-              </div>
-            </form>
-          ) : (
-            <div className="stack">
-              <form onSubmit={handleMagicLink} className="stack">
-                <div className="field">
-                  <label htmlFor="login-email" className="field__label">
-                    {t('loginEmailLabel')}
-                  </label>
-                  <input
-                    id="login-email"
-                    type="email"
-                    className="input"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    placeholder={t('loginEmailPlaceholder')}
-                    required
-                    data-testid="magic-link-email"
-                  />
-                </div>
+        <div className="login-main">
+          <section className="login-hero">
+            <div className="brand-mark" aria-hidden="true">
+              <ForumIcon size={32} />
+            </div>
+            <h1 className="login-hero__title">{t('appName')}</h1>
+            <p className="login-hero__tagline">{t('tagline')}</p>
+            <div className="login-hero__langs" aria-hidden="true">
+              <span className="lang-chip-subtle">{t('langZhTW')}</span>
+              <span className="lang-chip-subtle">{t('langEn')}</span>
+              <span className="lang-chip-subtle">{t('langVi')}</span>
+            </div>
+          </section>
+
+          <article className="card card--elevated login-card">
+            {isDemo ? (
+              <form onSubmit={handleDemoSubmit} className="stack stack--md">
+                <label htmlFor="demo-nickname" className="field">
+                  <span className="field__label">{t('loginNicknameLabel')}</span>
+                  <div className="input-icon-wrap">
+                    <span className="input-icon-wrap__icon">
+                      <PersonIcon size={20} />
+                    </span>
+                    <input
+                      id="demo-nickname"
+                      type="text"
+                      className="input input--with-icon"
+                      value={nickname}
+                      onChange={(e) => setNickname(e.target.value)}
+                      placeholder={t('loginNicknamePlaceholder')}
+                      autoFocus
+                      maxLength={32}
+                      data-testid="demo-nickname-input"
+                    />
+                  </div>
+                  <span className="field__helper">{t('demoHint')}</span>
+                </label>
 
                 {error && <p className="alert alert--error">{error}</p>}
-                {info && <p className="alert alert--success">{info}</p>}
 
                 <button
                   type="submit"
                   className="btn btn--primary btn--full"
                   disabled={submitting}
-                  data-testid="magic-link-btn"
+                  data-testid="demo-login-btn"
                 >
-                  {t('loginEmailButton')}
+                  {t('loginDemoButton')}
                 </button>
+
+                <div className="divider">
+                  <span>{t('loginOr')}</span>
+                </div>
+
+                <button
+                  type="button"
+                  className="btn btn--secondary btn--full"
+                  onClick={handleCopySecondTabUrl}
+                >
+                  <CopyIcon size={16} />
+                  <span>{copiedSecondUrl ? t('copied') : t('demoCopySecondTab')}</span>
+                </button>
+
+                <p className="field__helper field__helper--center">{t('demoSwitchHint')}</p>
               </form>
+            ) : (
+              <div className="stack stack--lg">
+                <form onSubmit={handleMagicLink} className="stack stack--md">
+                  <label htmlFor="login-email" className="field">
+                    <span className="field__label">{t('loginEmailLabel')}</span>
+                    <div className="input-icon-wrap">
+                      <span className="input-icon-wrap__icon">
+                        <MailIcon size={20} />
+                      </span>
+                      <input
+                        id="login-email"
+                        type="email"
+                        inputMode="email"
+                        className="input input--with-icon"
+                        value={email}
+                        onChange={(e) => setEmail(e.target.value)}
+                        placeholder={t('loginEmailPlaceholder')}
+                        required
+                        data-testid="magic-link-email"
+                      />
+                    </div>
+                    <span className="field__helper">{t('loginMagicLinkHelper')}</span>
+                  </label>
 
-              <div className="divider">
-                <span>{t('loginOr')}</span>
+                  {error && <p className="alert alert--error">{error}</p>}
+                  {info && <p className="alert alert--success">{info}</p>}
+
+                  <button
+                    type="submit"
+                    className="btn btn--primary btn--full"
+                    disabled={submitting}
+                    data-testid="magic-link-btn"
+                  >
+                    {t('loginEmailButton')}
+                  </button>
+                </form>
+
+                <div className="divider">
+                  <span>{t('loginOr')}</span>
+                </div>
+
+                <button
+                  type="button"
+                  className="btn btn--secondary btn--full"
+                  onClick={handleGoogleLogin}
+                  disabled={submitting}
+                  data-testid="google-login-btn"
+                >
+                  <GoogleIcon size={16} />
+                  <span>{t('loginGoogleButton')}</span>
+                </button>
               </div>
-
-              <button
-                type="button"
-                className="btn btn--outline btn--full"
-                onClick={handleGoogleLogin}
-                disabled={submitting}
-                data-testid="google-login-btn"
-              >
-                {t('loginGoogleButton')}
-              </button>
-            </div>
-          )}
-
-          <div className="auth-card__footer">
-            <Link to="/privacy" className="link">
-              {t('privacyTitle')}
-            </Link>
-          </div>
+            )}
+          </article>
         </div>
+
+        <footer className="login-footer">
+          <p className="login-footer__note">{t('loginTrustNote')}</p>
+          <Link to="/privacy" className="link">
+            {t('privacyTitle')}
+          </Link>
+        </footer>
       </div>
     </Layout>
   );

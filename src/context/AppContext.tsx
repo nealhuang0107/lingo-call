@@ -14,15 +14,26 @@ import type {
   FriendRequest,
   Friendship,
   Language,
+  Message,
   Profile,
   RetentionDays,
   SignalingEvent,
 } from '../types/models';
 import { DEFAULT_RETENTION_DAYS } from '../utils/retention';
 import { RingtonePlayer } from '../utils/ringtone';
+import { buildRoomId } from '../utils/roomId';
 import { CallManager, type CallSnapshot } from '../webrtc/CallManager';
 import { useI18n } from './I18nContext';
 import { DemoBackend } from '../backend/demo/DemoBackend';
+
+export type ThemeMode = 'light' | 'dark';
+
+export interface RoomSummary {
+  roomId: string;
+  lastMessage: Message | null;
+  lastMessagePreview: string | null;
+  unreadCount: number;
+}
 
 interface UserPrefs {
   retentionDays: RetentionDays;
@@ -33,6 +44,25 @@ const DEFAULT_PREFS: UserPrefs = {
   retentionDays: DEFAULT_RETENTION_DAYS,
   ringtoneEnabled: true,
 };
+
+const THEME_STORAGE_KEY = 'lingo-call:theme';
+
+function readTheme(): ThemeMode {
+  try {
+    const raw = window.localStorage.getItem(THEME_STORAGE_KEY);
+    return raw === 'dark' ? 'dark' : 'light';
+  } catch {
+    return 'light';
+  }
+}
+
+function saveTheme(theme: ThemeMode): void {
+  try {
+    window.localStorage.setItem(THEME_STORAGE_KEY, theme);
+  } catch {
+    // ignore storage error
+  }
+}
 
 function readPrefs(userId: string): UserPrefs {
   try {
@@ -55,6 +85,25 @@ function readPrefs(userId: string): UserPrefs {
 function savePrefs(userId: string, prefs: UserPrefs): void {
   try {
     window.localStorage.setItem(`lingo-call:prefs:${userId}`, JSON.stringify(prefs));
+  } catch {
+    // ignore storage error
+  }
+}
+
+function readLastReadMap(userId: string): Record<string, number> {
+  try {
+    const raw = window.localStorage.getItem(`lingo-call:last-read:${userId}`);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? (parsed as Record<string, number>) : {};
+  } catch {
+    return {};
+  }
+}
+
+function saveLastReadMap(userId: string, map: Record<string, number>): void {
+  try {
+    window.localStorage.setItem(`lingo-call:last-read:${userId}`, JSON.stringify(map));
   } catch {
     // ignore storage error
   }
@@ -85,8 +134,10 @@ interface AppContextValue {
   blocks: Block[];
   onlineUserIds: Set<string>;
   typingByRoom: Record<string, boolean>;
+  roomSummaries: Record<string, RoomSummary>;
   retentionDays: RetentionDays;
   ringtoneEnabled: boolean;
+  theme: ThemeMode;
   call: CallSnapshot;
   refreshSocial: () => Promise<void>;
   signInDemo: (nickname: string, lang: Language) => Promise<Profile>;
@@ -94,6 +145,8 @@ interface AppContextValue {
   updateProfile: (updates: Partial<Pick<Profile, 'displayName' | 'lang'>>) => Promise<Profile>;
   setRetentionDays: (days: RetentionDays) => void;
   setRingtoneEnabled: (enabled: boolean) => void;
+  setTheme: (theme: ThemeMode) => void;
+  markRoomRead: (roomId: string) => void;
   deleteAllMyMessages: () => Promise<void>;
   deleteAccount: () => Promise<void>;
   removeFriend: (friendId: string) => Promise<void>;
@@ -125,11 +178,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [blocks, setBlocks] = useState<Block[]>([]);
   const [onlineUserIds, setOnlineUserIds] = useState<Set<string>>(new Set());
   const [typingByRoom, setTypingByRoom] = useState<Record<string, boolean>>({});
+  const [roomSummaries, setRoomSummaries] = useState<Record<string, RoomSummary>>({});
+  const [lastReadByRoom, setLastReadByRoom] = useState<Record<string, number>>({});
   const [prefs, setPrefs] = useState<UserPrefs>(DEFAULT_PREFS);
+  const [theme, setThemeState] = useState<ThemeMode>(() => readTheme());
   const [call, setCall] = useState<CallSnapshot>(INITIAL_CALL);
 
   const callManagerRef = useRef<CallManager | null>(null);
   const friendsRef = useRef<Friendship[]>([]);
+  const lastReadRef = useRef<Record<string, number>>({});
   const ringtoneRef = useRef<RingtonePlayer | null>(null);
   const typingTimersRef = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
   const uiLangRef = useRef<Language>(uiLang);
@@ -138,6 +195,24 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     friendsRef.current = friends;
   }, [friends]);
+
+  useEffect(() => {
+    lastReadRef.current = lastReadByRoom;
+  }, [lastReadByRoom]);
+
+  // Apply theme attribute and meta theme-color
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
+    if (meta) {
+      meta.content = theme === 'dark' ? '#090F0E' : '#1D6A63';
+    }
+    saveTheme(theme);
+  }, [theme]);
+
+  const setTheme = useCallback((nextTheme: ThemeMode) => {
+    setThemeState(nextTheme);
+  }, []);
 
   const demoSlot = useMemo(() => {
     if (backend instanceof DemoBackend) {
@@ -167,6 +242,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         setFriendRequests([]);
         setBlocks([]);
         setOnlineUserIds(new Set());
+        setRoomSummaries({});
+        setLastReadByRoom({});
         setLoading(false);
         return;
       }
@@ -180,6 +257,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setProfile(loadedProfile);
       setUiLang(loadedProfile.lang);
       setPrefs(readPrefs(loadedProfile.id));
+      const loadedLastRead = readLastReadMap(loadedProfile.id);
+      setLastReadByRoom(loadedLastRead);
+      lastReadRef.current = loadedLastRead;
 
       const [nextFriends, nextRequests, nextBlocks] = await Promise.all([
         backend.friends.listFriends(loadedProfile.id),
@@ -295,6 +375,104 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     };
   }, [backend, session, refreshSocial]);
 
+  // Room summaries (last message preview + time + unread count) for every friend room
+  useEffect(() => {
+    if (!session || !profile) {
+      setRoomSummaries({});
+      return;
+    }
+
+    let active = true;
+    const myId = profile.id;
+    const targetLang = profile.lang;
+    const unsubs: Array<() => void> = [];
+
+    const resolvePreview = async (msg: Message): Promise<string> => {
+      if (msg.lang === 'system') {
+        return msg.body;
+      }
+      if (msg.senderId === myId || msg.lang === targetLang) {
+        return msg.body;
+      }
+      const cached = bundle.translationCache.getCached(msg.id, targetLang);
+      if (cached) return cached.translatedText;
+      try {
+        const translated = await bundle.translationCache.translateMessage(msg, targetLang);
+        return translated.translatedText;
+      } catch {
+        return msg.body;
+      }
+    };
+
+    const computeRoom = async (roomId: string) => {
+      try {
+        const list = await backend.messages.listMessages(roomId, prefs.retentionDays);
+        if (!active) return;
+        const lastMsg = list.length > 0 ? list[list.length - 1] : null;
+        const lastReadTs = lastReadRef.current[roomId] ?? 0;
+        const unreadCount = list.filter(
+          (m) =>
+            m.senderId !== myId &&
+            m.lang !== 'system' &&
+            Date.parse(m.createdAt) > lastReadTs,
+        ).length;
+        const preview = lastMsg ? await resolvePreview(lastMsg) : null;
+        if (!active) return;
+        setRoomSummaries((prev) => ({
+          ...prev,
+          [roomId]: {
+            roomId,
+            lastMessage: lastMsg,
+            lastMessagePreview: preview,
+            unreadCount,
+          },
+        }));
+      } catch {
+        // ignore fetch error
+      }
+    };
+
+    const roomIds = friends
+      .map((f) => f.friendProfile?.id)
+      .filter((id): id is string => Boolean(id))
+      .map((friendId) => buildRoomId(myId, friendId));
+
+    for (const roomId of roomIds) {
+      computeRoom(roomId).catch(() => {});
+      const unsub = backend.messages.subscribeRoom(roomId, () => {
+        computeRoom(roomId).catch(() => {});
+      });
+      unsubs.push(unsub);
+    }
+
+    return () => {
+      active = false;
+      for (const unsub of unsubs) unsub();
+    };
+  }, [backend.messages, bundle.translationCache, friends, prefs.retentionDays, profile, session]);
+
+  const markRoomRead = useCallback(
+    (roomId: string) => {
+      if (!session || !roomId) return;
+      const now = Date.now();
+      setLastReadByRoom((prev) => {
+        const next = { ...prev, [roomId]: now };
+        lastReadRef.current = next;
+        saveLastReadMap(session.userId, next);
+        return next;
+      });
+      setRoomSummaries((prev) => {
+        const existing = prev[roomId];
+        if (!existing || existing.unreadCount === 0) return prev;
+        return {
+          ...prev,
+          [roomId]: { ...existing, unreadCount: 0 },
+        };
+      });
+    },
+    [session],
+  );
+
   // Ringtone management
   useEffect(() => {
     if (!ringtoneRef.current) {
@@ -378,6 +556,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (!session) return;
     await backend.messages.deleteAllMyMessages(session.userId);
     bundle.translationCache.clear();
+    setRoomSummaries({});
   }, [backend, bundle.translationCache, session]);
 
   const deleteAccount = useCallback(async () => {
@@ -480,8 +659,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       blocks,
       onlineUserIds,
       typingByRoom,
+      roomSummaries,
       retentionDays: prefs.retentionDays,
       ringtoneEnabled: prefs.ringtoneEnabled,
+      theme,
       call,
       refreshSocial,
       signInDemo,
@@ -489,6 +670,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       updateProfile,
       setRetentionDays,
       setRingtoneEnabled,
+      setTheme,
+      markRoomRead,
       deleteAllMyMessages,
       deleteAccount,
       removeFriend,
@@ -515,8 +698,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       blocks,
       onlineUserIds,
       typingByRoom,
+      roomSummaries,
       prefs.retentionDays,
       prefs.ringtoneEnabled,
+      theme,
       call,
       refreshSocial,
       signInDemo,
@@ -524,6 +709,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       updateProfile,
       setRetentionDays,
       setRingtoneEnabled,
+      setTheme,
+      markRoomRead,
       deleteAllMyMessages,
       deleteAccount,
       removeFriend,
